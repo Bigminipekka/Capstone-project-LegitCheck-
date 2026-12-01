@@ -273,6 +273,21 @@ export default function Results() {
       ? "Set by the rule-based engine, which rated this at least as high as the AI review."
       : "Set by the rule-based engine. The AI review was unavailable for this scan.";
  
+  const isEmail = result.contentType === "email";
+  const isText = result.contentType === "text_message";
+ 
+  // The headline advice depends on what was scanned
+  const highAdvice = isText
+    ? "We strongly advise against clicking links, replying, or sharing any money or personal info."
+    : isEmail
+    ? "We strongly advise against clicking links, opening attachments, or sharing any money or personal info."
+    : "We strongly advise against applying or sharing any financial/personal info.";
+  const mediumAdvice = isText
+    ? "Proceed with caution. Verify the sender another way before you click, reply or pay."
+    : isEmail
+    ? "Proceed with caution. Verify the sender another way before you click, reply or pay."
+    : "Proceed with caution and verify the company independently before applying.";
+ 
   const riskColors = {
     High: {
       border: "border-red-800",
@@ -280,7 +295,7 @@ export default function Results() {
       text: "text-red-500",
       label: "text-red-400",
       sub: "text-red-300",
-      advice: "We strongly advise against applying or sharing any financial/personal info.",
+      advice: highAdvice,
     },
     Medium: {
       border: "border-yellow-800",
@@ -288,7 +303,7 @@ export default function Results() {
       text: "text-yellow-500",
       label: "text-yellow-400",
       sub: "text-yellow-300",
-      advice: "Proceed with caution and verify the company independently before applying.",
+      advice: mediumAdvice,
     },
     Low: {
       border: "border-green-800",
@@ -310,7 +325,11 @@ export default function Results() {
  
   // The confidence number comes from the rule-based score, so it is only
   // shown when the rule-based engine agrees with the overall rating.
-  const showConfidence = drivenBy !== "ai";
+  // When the AI review is unavailable and the rules found nothing, a "clean
+  // scan" number would overstate what was checked, so it is hidden.
+  const aiUnavailable = !aiLevel;
+  const showConfidence =
+    drivenBy !== "ai" && !(aiUnavailable && overallLevel === "Low");
   const confidence =
     ruleLevel === "Low"
       ? Math.max(85, 100 - result.totalScore * 5)
@@ -319,8 +338,6 @@ export default function Results() {
     overallLevel === "Low" ? "Clean Scan Confidence" : "Scam Confidence";
  
   // ---- Recommended actions: fixed baseline + AI-suggested specifics ----
-  const isEmail = result.contentType === "email";
-  const isText = result.contentType === "text_message";
  
   const baselineActions = isText
     ? [
@@ -693,12 +710,19 @@ export default function Results() {
   // ---- Scam type: what this looks like ----
   // Rule-based type is used when the rules rated this above Low. Otherwise the
   // AI review's type is used. Nothing is shown when the overall rating is Low.
-  const ruleTypeId =
-    ruleLevel !== "Low" ? pickRuleScamType(result.flaggedResults) : null;
   const aiTypeRaw = result.aiAnalysis ? result.aiAnalysis.scam_type : undefined;
   const aiTypeId =
     aiLevel && aiLevel !== "Low" && aiTypeRaw && SCAM_TYPES[aiTypeRaw]
       ? aiTypeRaw
+      : null;
+  // Rules decide the type when they rated above Low. When they rated Low, a
+  // rule type is still used if the AI review independently names the same one.
+  const pickedRuleType = pickRuleScamType(result.flaggedResults);
+  const ruleTypeId =
+    ruleLevel !== "Low"
+      ? pickedRuleType
+      : pickedRuleType && aiTypeId === pickedRuleType
+      ? pickedRuleType
       : null;
   const shownTypeId =
     overallLevel === "Low" ? null : ruleTypeId || aiTypeId;
@@ -709,7 +733,10 @@ export default function Results() {
   const typeCard = typeInfo ? (
     <div className="bg-gray-900 border border-blue-900 rounded-xl p-6">
       <p className="text-xs text-blue-400 font-semibold">WHAT THIS LOOKS LIKE</p>
-      <h2 className="text-xl font-bold mt-1">{typeInfo.label}</h2>
+      <h2 className="text-xl font-bold mt-1">
+        {overallLevel === "Medium" ? "Possibly: " : ""}
+        {typeInfo.label}
+      </h2>
       <p className="text-xs text-gray-400 mb-4">
         {typeFromRules
           ? "Based on the rules that matched."
@@ -791,6 +818,14 @@ export default function Results() {
                 </div>
               )}
             </div>
+ 
+            {aiUnavailable && (
+              <p className="text-xs text-yellow-300 mt-3 leading-relaxed">
+                The AI review was unavailable for this scan, so this rating
+                comes from the rules only. The rules miss some scams that the
+                AI review catches, so try scanning again if you can.
+              </p>
+            )}
  
             {overallLevel === "Low" && result.matchesFound > 0 && (
               <p className="text-xs text-gray-300 mt-3 leading-relaxed">

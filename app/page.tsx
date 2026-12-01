@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { guessContentType, ContentKind } from "@/lib/typeCheck";
 import SiteHeader from "@/components/SiteHeader";
+import { cleanOcrText } from "@/lib/ocrClean";
  
 interface Stats {
   jobCount: number;
@@ -215,7 +216,7 @@ function HomeContent() {
         for (let i = 0; i < images.length; i++) {
           currentImage = i + 1;
           const { data } = await worker.recognize(images[i]);
-          const cleaned = data.text.trim();
+          const cleaned = cleanOcrText(data.text);
           if (cleaned) pieces.push(cleaned);
         }
       } finally {
@@ -294,17 +295,37 @@ function HomeContent() {
  
     try {
       // Run the rule-based engine and the AI layer at the same time
-      const [ruleRes, aiRes] = await Promise.all([
+      // The AI call is tried once more if it fails or cannot be read, because
+      // a single failed call is usually a brief hiccup. A rate-limit answer
+      // is not retried.
+      const callAi = async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch("/api/ai-analyze", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: jobPosting, type: mode }),
+            });
+            if (res.status === 429) return null;
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.concern_level !== "Unknown") return data;
+              if (attempt === 1) return data;
+            }
+          } catch {
+            // fall through and try again
+          }
+        }
+        return null;
+      };
+ 
+      const [ruleRes, aiData] = await Promise.all([
         fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: jobPosting, type: mode }),
         }),
-        fetch("/api/ai-analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: jobPosting, type: mode }),
-        }),
+        callAi(),
       ]);
  
       const ruleData = await ruleRes.json();
@@ -316,12 +337,7 @@ function HomeContent() {
       }
  
       // AI layer is a bonus — if it fails, we still show the core results
-      let aiData = null;
-      if (aiRes.ok) {
-        aiData = await aiRes.json();
-      }
- 
-            const combined = {
+      const combined = {
         ...ruleData,
         aiAnalysis: aiData,
         submittedText: jobPosting,

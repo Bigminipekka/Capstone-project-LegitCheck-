@@ -172,6 +172,28 @@ export const SCAM_TYPES: { [id: string]: ScamTypeInfo } = {
       "Do not click or call. Contact the agency using a phone number or website you look up yourself, and report the text at reportfraud.ftc.gov.",
   },
  
+  investment_scam: {
+    id: "investment_scam",
+    label: "Investment or crypto scam",
+    appliesTo: "email",
+    summary:
+      "The email promises big or guaranteed returns, or invites you to a private tips or trading group.",
+    howItWorks:
+      "Early \"wins\" and screenshots build trust, then you are pushed to deposit more into a fake platform. When you try to withdraw, you are told to pay another fee.",
+    whatToDo:
+      "Do not join the group or send money. Check any adviser or firm with FINRA BrokerCheck or the SEC before investing.",
+  },
+  text_investment: {
+    id: "text_investment",
+    label: "Investment or crypto scam",
+    appliesTo: "text_message",
+    summary:
+      "The text promises big returns or invites you to a private tips or trading group.",
+    howItWorks:
+      "Early \"wins\" and screenshots build trust, then you are pushed to deposit more into a fake platform. When you try to withdraw, you are told to pay another fee.",
+    whatToDo:
+      "Do not join the group or send money. Check any adviser or firm with FINRA BrokerCheck or the SEC before investing.",
+  },
   prize_scam: {
     id: "prize_scam",
     label: "Prize or giveaway scam",

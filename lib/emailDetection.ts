@@ -1,4 +1,5 @@
 import { findAll, findWithin, matchAny, Hit } from "./matching";
+import { checkSharedRules } from "./sharedRules";
  
 export interface RuleMatch {
   indicator: string;
@@ -28,6 +29,17 @@ export function checkEmailRules(text: string): RuleMatch[] {
           // Skip addresses on a To:, Cc: or Bcc: line
           const lineStart = t.lastIndexOf("\n", at) + 1;
           if (/^\s*(to|cc|bcc)\s*:/i.test(t.slice(lineStart, at))) continue;
+          // Only the sender counts. That is a From:, Reply-To: or Sender:
+          // line, or a "Name <address>" line near the top of a pasted email.
+          // A free address mentioned in the body or a signature is not the
+          // sender, so it is skipped.
+          let lineEnd = t.indexOf("\n", at);
+          if (lineEnd === -1) lineEnd = t.length;
+          const line = t.slice(lineStart, lineEnd);
+          const onSenderLine =
+            /^\s*(from|reply-to|sender)\s*:/i.test(line) ||
+            (at < 600 && /<[^<>\s]+@[^<>\s]+>/.test(line));
+          if (!onSenderLine) continue;
           let start = at;
           while (start > 0 && /[\w.+-]/.test(t[start - 1])) start--;
           hits.push({ start, end: at + match[0].length });
@@ -213,7 +225,7 @@ export function checkEmailRules(text: string): RuleMatch[] {
     },
   ];
  
-  return checks.map((check) => {
+  const own = checks.map((check) => {
     const hits = check.find(text);
     return {
       indicator: check.indicator,
@@ -221,4 +233,5 @@ export function checkEmailRules(text: string): RuleMatch[] {
       hits: hits || [],
     };
   });
+  return [...own, ...checkSharedRules(text, "email")];
 }

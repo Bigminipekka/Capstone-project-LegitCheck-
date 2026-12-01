@@ -1,4 +1,5 @@
 import { matchAny, Hit } from "./matching";
+import { checkSharedRules } from "./sharedRules";
  
 export interface RuleMatch {
   indicator: string;
@@ -11,6 +12,44 @@ export interface RuleMatch {
 const LINK =
   "(?:\\bhttps?:\\/\\/|\\bwww\\.|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|net|org|top|xyz|info|click|link|help|me|co|cc|vip|live|shop|site|online|club|icu|cfd|sbs|cyou)\\/)";
  
+// Real carriers and big retailers. A delivery text whose links all go to one of
+// these (or a subdomain of one) is not flagged for the delivery problem rule. A
+// look-alike such as usps-redelivery-help.com or amazon.com.example.net is not
+// on the list, because the host has to end with the real domain.
+const KNOWN_DELIVERY_DOMAINS = [
+  "amazon.com",
+  "usps.com",
+  "ups.com",
+  "fedex.com",
+  "dhl.com",
+  "walmart.com",
+  "target.com",
+  "bestbuy.com",
+  "ebay.com",
+  "etsy.com",
+  "costco.com",
+  "homedepot.com",
+  "lowes.com",
+];
+ 
+function allLinksGoToKnownDomains(text: string): boolean {
+  const tokens =
+    text.match(
+      /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|top|xyz|info|click|link|help|me|co|cc|vip|live|shop|site|online|club|icu|cfd|sbs|cyou)\/\S*/gi
+    ) || [];
+  if (tokens.length === 0) return false;
+  return tokens.every((token) => {
+    const host = token
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .split(/[\/?#:]/)[0];
+    return KNOWN_DELIVERY_DOMAINS.some(
+      (d) => host === d || host.endsWith("." + d)
+    );
+  });
+}
+ 
 // Each check returns the matched phrases when the rule fires, or null when it
 // does not. These rules are for text messages (SMS, iMessage, WhatsApp).
 export function checkTextRules(text: string): RuleMatch[] {
@@ -18,8 +57,9 @@ export function checkTextRules(text: string): RuleMatch[] {
     {
       indicator:
         "Claims a package delivery problem and asks you to click, pay or update details",
-      find: (t) =>
-        matchAny(
+      find: (t) => {
+        if (allLinksGoToKnownDomains(t)) return null;
+        return matchAny(
           [
             new RegExp(
               `\\b(package|parcel|shipment|delivery)\\b[\\s\\S]{0,100}\\b(could not be|cannot be|can't be|couldn't be|unable to be|failed|on hold|held|undeliverable|incomplete|incorrect address|unpaid|problem|issue|customs)\\b[\\s\\S]{0,150}(${LINK}|\\b(click|tap|pay|fee|reschedule|update|confirm|verify|redeliver\\w*)\\b|\\$\\s?\\d)`,
@@ -27,7 +67,8 @@ export function checkTextRules(text: string): RuleMatch[] {
             ),
           ],
           t
-        ),
+        );
+      },
     },
     {
       indicator: "Claims an unpaid toll, ticket or fine and pushes you to pay by link",
@@ -136,7 +177,7 @@ export function checkTextRules(text: string): RuleMatch[] {
     },
   ];
  
-  return checks.map((check) => {
+  const own = checks.map((check) => {
     const hits = check.find(text);
     return {
       indicator: check.indicator,
@@ -144,5 +185,6 @@ export function checkTextRules(text: string): RuleMatch[] {
       hits: hits || [],
     };
   });
+  return [...own, ...checkSharedRules(text, "text_message")];
 }
  

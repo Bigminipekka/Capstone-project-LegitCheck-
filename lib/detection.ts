@@ -67,6 +67,19 @@ export function checkRules(text: string): RuleMatch[] {
         ),
     },
     {
+      indicator: "Says a portal or form will ask for your SSN or bank details",
+      find: (t) =>
+        notAfterOffer(
+          matchAny(
+            [
+              /\b(portal|link|form|page|website|platform|system|software)\b[^.\n]{0,80}\b(ask|asks|asking|require|requires|request|requests|collect|collects|prompt|prompts|will ask|will require)\b[^.\n]{0,60}\b(ssn|social security|bank (account|details|information)|routing number|direct deposit)\b/i,
+            ],
+            t
+          ),
+          t
+        ),
+    },
+    {
       indicator: "Involves depositing a check and wiring back excess funds",
       find: (t) =>
         matchAny(
@@ -129,6 +142,7 @@ export function checkRules(text: string): RuleMatch[] {
             /\b(task|merchant|platform) (account|wallet)\b[\s\S]{0,80}\b(deposit|recharge|top[- ]?up)/i,
             /\bnegative (balance|account)\b[\s\S]{0,60}\b(deposit|recharge|top[- ]?up|pay)/i,
             /\bcombination (tasks?|orders?)\b/i,
+            /\b(activation|starting|minimum|initial) (balance|deposit)\b[\s\S]{0,80}\b(to (start|begin|activate|unlock|withdraw|continue)|before (you|your))\b/i,
           ],
           t
         ),
@@ -213,8 +227,19 @@ export function checkRules(text: string): RuleMatch[] {
         );
         const spaceRuns = doubleSpaceRuns(t);
         if (spaceRuns.length > 3) hits.push(...spaceRuns);
-        // A lowercase letter right after a period near the start of the text
-        hits.push(...findAll(/\. [a-z]/, t.slice(0, 500)));
+        // A lowercase word right after a period near the start of the text.
+        // Common abbreviations (inc., etc., e.g., U.S.) are skipped, and it has
+        // to happen at least twice so a single slip does not count.
+        const lowerAfterPeriod = findAll(
+          /\b[a-z]{3,}\. [a-z]{2,}/,
+          t.slice(0, 500)
+        ).filter(
+          (h) =>
+            !/\b(inc|etc|vs|approx|dept|est|corp|ltd|co|mgmt|assn|govt|jr|sr|dr|mr|mrs|ms)\. /i.test(
+              t.slice(h.start, h.end + 1)
+            )
+        );
+        if (lowerAfterPeriod.length >= 2) hits.push(...lowerAfterPeriod);
         return hits.length > 0 ? hits : null;
       },
     },
@@ -288,6 +313,15 @@ export function checkRules(text: string): RuleMatch[] {
           /\b\d{1,5} [A-Za-z0-9.]+(?: [A-Za-z0-9.]+){0,3} (?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|way|highway|hwy)\b/i.test(
             t
           );
+        // A long posting with an "About us" style section describes the
+        // company, even when it has no web address or street address, and a
+        // very long posting is rarely a vague one
+        const describesCompany =
+          /\b(about (us|the company|the team|[A-Z][\w&.-]+)|who we are|our (mission|company|story|team|values)|company (overview|description|profile)|why join|why work (at|with|for))\b/i.test(
+            t
+          );
+        if ((describesCompany && t.length >= 1200) || t.length >= 3000)
+          return null;
         // Based on what is missing, so there is no phrase to point to
         return !hasEmail && !hasWebsite && !hasLegalEntity && !hasLocation
           ? []
